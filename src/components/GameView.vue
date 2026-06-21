@@ -40,6 +40,7 @@
           :today-task="todayTask"
           :task-completed="taskCompletion?.completed"
           :next-day="nextThemeWeekDay"
+          :has-pending-invitation="state.themeWeek?.pendingInvitation"
         />
         <GroupsPanel
           :groups="state.groups"

@@ -72,11 +72,19 @@
     </div>
 
     <div v-else class="no-active-week">
-      <div class="no-week-icon">📅</div>
-      <p class="no-week-text">当前没有进行中的企划周</p>
-      <p v-if="nextDay" class="next-week">
-        下次企划周：第 {{ nextDay }} 天
+      <div class="no-week-icon">
+        <span v-if="hasPendingInvitation">🎉</span>
+        <span v-else>📅</span>
+      </div>
+      <p v-if="hasPendingInvitation" class="invitation-pending">
+        新一期企划周已开启！<br/>请在弹窗中选择主题
       </p>
+      <template v-else>
+        <p class="no-week-text">当前没有进行中的企划周</p>
+        <p v-if="nextDay" class="next-week">
+          下次企划周：第 {{ nextDay }} 天
+        </p>
+      </template>
       <p class="hint">
         参与企划周可获得额外奖励和专属称号！
       </p>
@@ -94,6 +102,7 @@ const props = defineProps({
   todayTask: Object,
   taskCompleted: Boolean,
   nextDay: Number,
+  hasPendingInvitation: Boolean,
 })
 
 const statLabels = GAME_CONFIG.statLabels
@@ -295,6 +304,13 @@ const statLabels = GAME_CONFIG.statLabels
 .no-week-text {
   margin: 0 0 0.5rem;
   font-weight: 600;
+}
+
+.invitation-pending {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+  color: var(--accent);
+  line-height: 1.5;
 }
 
 .next-week {

@@ -34,6 +34,7 @@ export function createInitialGameState() {
       pendingMidEvent: false,
       pendingSettlement: false,
       lastThemeWeek: 0,
+      startedAtDay: null,
     },
   }
 }
@@ -106,9 +107,10 @@ export function getCurrentThemeWeek(state) {
 export function getNextThemeWeekDay(state) {
   if (!state.themeWeek) return null
   const tw = CFG.themeWeek
-  if (state.day < tw.startDay) return tw.startDay
-  if (state.themeWeek.lastThemeWeek === 0) return tw.startDay
-  return state.themeWeek.lastThemeWeek + tw.interval
+  if (state.themeWeek.active) return null
+  const lastThemeWeek = state.themeWeek.lastThemeWeek || 0
+  if (lastThemeWeek === 0) return tw.startDay
+  return lastThemeWeek + tw.interval
 }
 
 export function getTodayTask(state) {
@@ -136,6 +138,11 @@ export function startThemeWeek(state, themeId) {
   const trainees = state.trainees.map((t) => ({ ...t, stats: { ...t.stats } }))
   const logs = [...state.logs]
 
+  const twCfg = CFG.themeWeek
+  const lastWeek = state.themeWeek.lastThemeWeek || 0
+  const startedAtDay =
+    lastWeek === 0 ? twCfg.startDay : lastWeek + twCfg.interval
+
   logs.push({
     day: state.day,
     text: `🎉 「${theme.name}」主题企划周开始！花费 ¥${CFG.themeWeek.participationCost}。`,
@@ -158,12 +165,16 @@ export function startThemeWeek(state, themeId) {
         pendingInvitation: false,
         pendingMidEvent: false,
         pendingSettlement: false,
+        startedAtDay,
       },
     },
   }
 }
 
 export function skipThemeWeek(state) {
+  const twCfg = CFG.themeWeek
+  const lastThemeWeek = state.themeWeek.lastThemeWeek || 0
+  const expectedDay = lastThemeWeek === 0 ? twCfg.startDay : lastThemeWeek + twCfg.interval
   const logs = [...state.logs]
   logs.push({
     day: state.day,
@@ -175,7 +186,7 @@ export function skipThemeWeek(state) {
     themeWeek: {
       ...state.themeWeek,
       pendingInvitation: false,
-      lastThemeWeek: state.day,
+      lastThemeWeek: expectedDay,
     },
   }
 }
@@ -294,6 +305,7 @@ function settleThemeWeek(state) {
   }
 
   const newTitles = [...state.themeWeek.titles, reward.title]
+  const startedAtDay = state.themeWeek.startedAtDay || state.day
 
   return {
     ...state,
@@ -310,7 +322,8 @@ function settleThemeWeek(state) {
       tasksCompleted: [],
       titles: newTitles,
       pendingSettlement: false,
-      lastThemeWeek: state.day,
+      lastThemeWeek: startedAtDay,
+      startedAtDay: null,
     },
   }
 }
@@ -631,10 +644,11 @@ export function processDay(state) {
     }
   } else {
     const twCfg = CFG.themeWeek
-    const lastWeek = state.themeWeek.lastThemeWeek
+    const lastWeek = state.themeWeek.lastThemeWeek || 0
+    const expectedDay =
+      lastWeek === 0 ? twCfg.startDay : lastWeek + twCfg.interval
     const shouldInvite =
-      state.day >= twCfg.startDay &&
-      (lastWeek === 0 || state.day - lastWeek >= twCfg.interval) &&
+      newDay === expectedDay &&
       !state.themeWeek.pendingInvitation
 
     if (shouldInvite) {
