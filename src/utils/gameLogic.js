@@ -24,6 +24,17 @@ export function createInitialGameState() {
     pendingRating: false,
     gameStatus: 'playing',
     lastSingleDay: {},
+    themeWeek: {
+      active: false,
+      themeId: null,
+      dayInWeek: 0,
+      tasksCompleted: [],
+      titles: [],
+      pendingInvitation: false,
+      pendingMidEvent: false,
+      pendingSettlement: false,
+      lastThemeWeek: 0,
+    },
   }
 }
 
@@ -85,6 +96,242 @@ export function setRelationship(relationships, idA, idB, value) {
 
 export function getActiveTrainees(state) {
   return state.trainees.filter((t) => t.status !== 'left')
+}
+
+export function getCurrentThemeWeek(state) {
+  if (!state.themeWeek?.active || !state.themeWeek?.themeId) return null
+  return CFG.themeWeek.themes.find((t) => t.id === state.themeWeek.themeId) || null
+}
+
+export function getNextThemeWeekDay(state) {
+  if (!state.themeWeek) return null
+  const tw = CFG.themeWeek
+  if (state.day < tw.startDay) return tw.startDay
+  if (state.themeWeek.lastThemeWeek === 0) return tw.startDay
+  return state.themeWeek.lastThemeWeek + tw.interval
+}
+
+export function getTodayTask(state) {
+  const theme = getCurrentThemeWeek(state)
+  if (!theme || !state.themeWeek.active) return null
+  const dayInWeek = state.themeWeek.dayInWeek
+  return theme.dailyTasks.find((t) => t.day === dayInWeek) || null
+}
+
+export function checkTaskCompletion(state, schedule) {
+  const task = getTodayTask(state)
+  if (!task) return { completed: false, count: 0 }
+  const active = getActiveTrainees(state).filter((t) => t.illnessDays === 0 && t.status === 'trainee')
+  const count = active.filter((t) => schedule[t.id] === task.activity).length
+  return { completed: count >= task.count, count, required: task.count }
+}
+
+export function startThemeWeek(state, themeId) {
+  const theme = CFG.themeWeek.themes.find((t) => t.id === themeId)
+  if (!theme) return { success: false, message: '主题不存在' }
+  if (state.money < CFG.themeWeek.participationCost) {
+    return { success: false, message: '资金不足' }
+  }
+
+  const trainees = state.trainees.map((t) => ({ ...t, stats: { ...t.stats } }))
+  const logs = [...state.logs]
+
+  logs.push({
+    day: state.day,
+    text: `🎉 「${theme.name}」主题企划周开始！花费 ¥${CFG.themeWeek.participationCost}。`,
+  })
+
+  return {
+    success: true,
+    state: {
+      ...state,
+      money: state.money - CFG.themeWeek.participationCost,
+      totalExpenses: state.totalExpenses + CFG.themeWeek.participationCost,
+      trainees,
+      logs,
+      themeWeek: {
+        ...state.themeWeek,
+        active: true,
+        themeId,
+        dayInWeek: 1,
+        tasksCompleted: [],
+        pendingInvitation: false,
+        pendingMidEvent: false,
+        pendingSettlement: false,
+      },
+    },
+  }
+}
+
+export function skipThemeWeek(state) {
+  const logs = [...state.logs]
+  logs.push({
+    day: state.day,
+    text: '你选择跳过本次主题企划周。',
+  })
+  return {
+    ...state,
+    logs,
+    themeWeek: {
+      ...state.themeWeek,
+      pendingInvitation: false,
+      lastThemeWeek: state.day,
+    },
+  }
+}
+
+function applyTaskReward(state, task, taskIndex) {
+  if (!task?.reward) return state
+  const reward = task.reward
+  let fans = state.fans
+  const trainees = state.trainees.map((t) => ({ ...t, stats: { ...t.stats } }))
+  const logs = [...state.logs]
+
+  if (reward.fans) {
+    fans += reward.fans
+    logs.push({ day: state.day, text: `🎯 任务完成！粉丝 +${reward.fans}` })
+  }
+
+  if (reward.statBoost) {
+    const activeTrainees = trainees.filter((t) => t.status !== 'left' && t.illnessDays === 0)
+    for (const [stat, value] of Object.entries(reward.statBoost)) {
+      for (const t of activeTrainees) {
+        t.stats[stat] = clamp(t.stats[stat] + value, 0, CFG.thresholds.statCap)
+      }
+      logs.push({ day: state.day, text: `🎯 任务完成！全员${CFG.statLabels[stat]} +${value}` })
+    }
+  }
+
+  if (reward.stressRelief) {
+    const activeTrainees = trainees.filter((t) => t.status !== 'left' && t.illnessDays === 0)
+    for (const t of activeTrainees) {
+      t.stress = clamp(t.stress - reward.stressRelief, 0, 100)
+    }
+    logs.push({ day: state.day, text: `🎯 任务完成！全员压力 -${reward.stressRelief}` })
+  }
+
+  return { ...state, fans, trainees, logs }
+}
+
+function applyMidWeekEvent(state, theme) {
+  if (!theme?.midWeekEvent) return state
+  const event = theme.midWeekEvent
+  const logs = [...state.logs]
+  const trainees = state.trainees.map((t) => ({ ...t, stats: { ...t.stats } }))
+
+  logs.push({
+    day: state.day,
+    text: `⭐ 【${event.name}】${event.description}`,
+  })
+
+  const focusStats = theme.focusStats || []
+  const activeTrainees = trainees.filter((t) => t.status !== 'left' && t.illnessDays === 0)
+  
+  for (const stat of focusStats) {
+    const boost = Math.round(2 * event.bonusMultiplier)
+    for (const t of activeTrainees) {
+      t.stats[stat] = clamp(t.stats[stat] + boost, 0, CFG.thresholds.statCap)
+    }
+    logs.push({ day: state.day, text: `   ${CFG.statLabels[stat]} +${boost}` })
+  }
+
+  return {
+    ...state,
+    trainees,
+    logs,
+    themeWeek: {
+      ...state.themeWeek,
+      pendingMidEvent: false,
+    },
+  }
+}
+
+function settleThemeWeek(state) {
+  const theme = getCurrentThemeWeek(state)
+  if (!theme) return state
+
+  const completedCount = state.themeWeek.tasksCompleted.length
+  const totalTasks = theme.dailyTasks.length
+  let rewardTier = 'participation'
+  if (completedCount >= totalTasks) rewardTier = 'perfect'
+  else if (completedCount >= Math.ceil(totalTasks * 0.6)) rewardTier = 'good'
+
+  const reward = theme.finalRewards[rewardTier]
+  let fans = state.fans
+  let money = state.money
+  let totalRevenue = state.totalRevenue
+  const trainees = state.trainees.map((t) => ({ ...t, stats: { ...t.stats } }))
+  const logs = [...state.logs]
+
+  logs.push({
+    day: state.day,
+    text: `🏆 「${theme.name}」企划周结算！完成 ${completedCount}/${totalTasks} 个任务`,
+  })
+  logs.push({
+    day: state.day,
+    text: `   获得称号：${reward.title}`,
+  })
+
+  if (reward.fans) {
+    fans += reward.fans
+    logs.push({ day: state.day, text: `   粉丝 +${reward.fans}` })
+  }
+
+  if (reward.money) {
+    money += reward.money
+    totalRevenue += reward.money
+    logs.push({ day: state.day, text: `   奖金 ¥${reward.money}` })
+  }
+
+  if (reward.statBoost) {
+    const activeTrainees = trainees.filter((t) => t.status !== 'left' && t.illnessDays === 0)
+    for (const [stat, value] of Object.entries(reward.statBoost)) {
+      for (const t of activeTrainees) {
+        t.stats[stat] = clamp(t.stats[stat] + value, 0, CFG.thresholds.statCap)
+      }
+      logs.push({ day: state.day, text: `   全员${CFG.statLabels[stat]} +${value}` })
+    }
+  }
+
+  const newTitles = [...state.themeWeek.titles, reward.title]
+
+  return {
+    ...state,
+    fans,
+    money,
+    totalRevenue,
+    trainees,
+    logs,
+    themeWeek: {
+      ...state.themeWeek,
+      active: false,
+      themeId: null,
+      dayInWeek: 0,
+      tasksCompleted: [],
+      titles: newTitles,
+      pendingSettlement: false,
+      lastThemeWeek: state.day,
+    },
+  }
+}
+
+export function confirmMidWeekEvent(state) {
+  const theme = getCurrentThemeWeek(state)
+  if (!theme || !state.themeWeek.pendingMidEvent) return state
+  return applyMidWeekEvent(state, theme)
+}
+
+export function confirmSettlement(state) {
+  if (!state.themeWeek.pendingSettlement) return state
+  return settleThemeWeek(state)
+}
+
+export function getAvailableThemes() {
+  return CFG.themeWeek.themes
+}
+
+export function getThemeWeekConfig() {
+  return CFG.themeWeek
 }
 
 export function getDebutedTrainees(state) {
@@ -311,6 +558,94 @@ export function processDay(state) {
     }
   }
 
+  let themeWeek = { ...state.themeWeek }
+  let pendingMidEvent = false
+  let pendingSettlement = false
+  let pendingInvitation = false
+
+  if (state.themeWeek.active && state.themeWeek.dayInWeek > 0) {
+    const currentTheme = CFG.themeWeek.themes.find((t) => t.id === state.themeWeek.themeId)
+    if (currentTheme) {
+      const dayInWeek = state.themeWeek.dayInWeek
+      const todayTask = currentTheme.dailyTasks.find((t) => t.day === dayInWeek)
+
+      if (todayTask) {
+        const activeForTask = trainees.filter(
+          (t) => t.status === 'trainee' && t.status !== 'left' && t.illnessDays === 0
+        )
+        const taskCount = activeForTask.filter((t) => schedule[t.id] === todayTask.activity).length
+        const taskCompleted = taskCount >= todayTask.count
+
+        if (taskCompleted && !state.themeWeek.tasksCompleted.includes(dayInWeek)) {
+          const reward = todayTask.reward
+          if (reward) {
+            if (reward.fans) {
+              fans += reward.fans
+              logs.push({ day: state.day, text: `🎯 任务完成！粉丝 +${reward.fans}` })
+            }
+            if (reward.statBoost) {
+              const activeTrainees = trainees.filter(
+                (t) => t.status !== 'left' && t.illnessDays === 0
+              )
+              for (const [stat, value] of Object.entries(reward.statBoost)) {
+                for (const t of activeTrainees) {
+                  t.stats[stat] = clamp(t.stats[stat] + value, 0, CFG.thresholds.statCap)
+                }
+                logs.push({
+                  day: state.day,
+                  text: `🎯 任务完成！全员${CFG.statLabels[stat]} +${value}`,
+                })
+              }
+            }
+            if (reward.stressRelief) {
+              const activeTrainees = trainees.filter(
+                (t) => t.status !== 'left' && t.illnessDays === 0
+              )
+              for (const t of activeTrainees) {
+                t.stress = clamp(t.stress - reward.stressRelief, 0, 100)
+              }
+              logs.push({
+                day: state.day,
+                text: `🎯 任务完成！全员压力 -${reward.stressRelief}`,
+              })
+            }
+          }
+          themeWeek.tasksCompleted = [...state.themeWeek.tasksCompleted, dayInWeek]
+        } else if (!taskCompleted) {
+          logs.push({
+            day: state.day,
+            text: `📋 今日任务：${todayTask.description}（${taskCount}/${todayTask.count}）`,
+          })
+        }
+      }
+
+      if (currentTheme.midWeekEvent && dayInWeek === currentTheme.midWeekEvent.day) {
+        pendingMidEvent = true
+      }
+
+      if (dayInWeek >= CFG.themeWeek.duration) {
+        pendingSettlement = true
+      } else {
+        themeWeek.dayInWeek = dayInWeek + 1
+      }
+    }
+  } else {
+    const twCfg = CFG.themeWeek
+    const lastWeek = state.themeWeek.lastThemeWeek
+    const shouldInvite =
+      state.day >= twCfg.startDay &&
+      (lastWeek === 0 || state.day - lastWeek >= twCfg.interval) &&
+      !state.themeWeek.pendingInvitation
+
+    if (shouldInvite) {
+      pendingInvitation = true
+    }
+  }
+
+  themeWeek.pendingMidEvent = pendingMidEvent
+  themeWeek.pendingSettlement = pendingSettlement
+  themeWeek.pendingInvitation = pendingInvitation
+
   const nextState = {
     ...state,
     day: newDay,
@@ -323,6 +658,7 @@ export function processDay(state) {
     logs: [...state.logs, ...logs],
     pendingEvent,
     pendingRating,
+    themeWeek,
   }
 
   const result = checkVictory(nextState)

@@ -34,6 +34,13 @@
       </main>
 
       <aside class="right-panel">
+        <ThemeWeekPanel
+          :theme="currentThemeWeek"
+          :theme-week-state="state.themeWeek"
+          :today-task="todayTask"
+          :task-completed="taskCompletion?.completed"
+          :next-day="nextThemeWeekDay"
+        />
         <GroupsPanel
           :groups="state.groups"
           :trainees="state.trainees"
@@ -67,6 +74,31 @@
       @resolve="(keep) => $emit('resolve-poaching', keep)"
     />
 
+    <ThemeWeekInviteModal
+      v-if="state.themeWeek?.pendingInvitation && state.gameStatus === 'playing'"
+      :themes="availableThemes"
+      :participation-cost="themeWeekConfig?.participationCost || 0"
+      @confirm="onStartThemeWeek"
+      @skip="$emit('skip-theme-week')"
+    />
+
+    <ThemeWeekMidEventModal
+      v-if="state.themeWeek?.pendingMidEvent && state.gameStatus === 'playing'"
+      :theme="currentThemeWeek"
+      :event="currentThemeWeek?.midWeekEvent"
+      @confirm="$emit('confirm-mid-event')"
+    />
+
+    <ThemeWeekSettlementModal
+      v-if="state.themeWeek?.pendingSettlement && state.gameStatus === 'playing'"
+      :theme="currentThemeWeek"
+      :completed-count="state.themeWeek?.tasksCompleted?.length || 0"
+      :total-tasks="currentThemeWeek?.dailyTasks?.length || 7"
+      :reward="settlementReward"
+      :tier="settlementTier"
+      @confirm="$emit('confirm-settlement')"
+    />
+
     <GameOverModal
       v-if="state.gameStatus !== 'playing'"
       :status="state.gameStatus"
@@ -80,7 +112,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import GameHeader from './GameHeader.vue'
 import TraineeCard from './TraineeCard.vue'
 import SchedulePanel from './SchedulePanel.vue'
@@ -91,6 +123,10 @@ import RatingModal from './RatingModal.vue'
 import DebutModal from './DebutModal.vue'
 import EventModal from './EventModal.vue'
 import GameOverModal from './GameOverModal.vue'
+import ThemeWeekPanel from './ThemeWeekPanel.vue'
+import ThemeWeekInviteModal from './ThemeWeekInviteModal.vue'
+import ThemeWeekMidEventModal from './ThemeWeekMidEventModal.vue'
+import ThemeWeekSettlementModal from './ThemeWeekSettlementModal.vue'
 
 const props = defineProps({
   state: Object,
@@ -101,6 +137,12 @@ const props = defineProps({
   canEndDay: Boolean,
   ratingResults: Array,
   calcScore: Function,
+  currentThemeWeek: Object,
+  todayTask: Object,
+  nextThemeWeekDay: Number,
+  themeWeekConfig: Object,
+  availableThemes: Array,
+  taskCompletion: Object,
 })
 
 const emit = defineEmits([
@@ -113,16 +155,46 @@ const emit = defineEmits([
   'debut',
   'resolve-poaching',
   'release-single',
+  'start-theme-week',
+  'skip-theme-week',
+  'confirm-mid-event',
+  'confirm-settlement',
 ])
 
 const showDebut = ref(false)
 const toast = ref('')
+
+const settlementTier = computed(() => {
+  if (!props.currentThemeWeek || !props.state?.themeWeek) return 'participation'
+  const completed = props.state.themeWeek.tasksCompleted?.length || 0
+  const total = props.currentThemeWeek.dailyTasks?.length || 7
+  if (completed >= total) return 'perfect'
+  if (completed >= Math.ceil(total * 0.6)) return 'good'
+  return 'participation'
+})
+
+const settlementReward = computed(() => {
+  if (!props.currentThemeWeek?.finalRewards) return null
+  return props.currentThemeWeek.finalRewards[settlementTier.value]
+})
 
 function onDebut(memberIds, groupName) {
   emit('debut', memberIds, groupName, (result) => {
     if (result?.success) {
       showDebut.value = false
       toast.value = '出道成功！'
+      setTimeout(() => { toast.value = '' }, 2500)
+    } else if (result?.message) {
+      toast.value = result.message
+      setTimeout(() => { toast.value = '' }, 3000)
+    }
+  })
+}
+
+function onStartThemeWeek(themeId) {
+  emit('start-theme-week', themeId, (result) => {
+    if (result?.success) {
+      toast.value = '企划周开始！'
       setTimeout(() => { toast.value = '' }, 2500)
     } else if (result?.message) {
       toast.value = result.message

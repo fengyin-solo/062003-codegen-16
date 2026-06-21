@@ -18,6 +18,12 @@
     :can-end-day="canEndDay()"
     :rating-results="getRatingResults()"
     :calc-score="calcTraineeScore"
+    :current-theme-week="currentThemeWeek"
+    :today-task="todayTask"
+    :next-theme-week-day="nextThemeWeekDay"
+    :theme-week-config="themeWeekConfig"
+    :available-themes="availableThemes"
+    :task-completion="getTaskCompletionStatus()"
     @back="backToMenu"
     @toggle-theme="toggleTheme"
     @set-schedule="setSchedule"
@@ -27,6 +33,10 @@
     @debut="onDebut"
     @resolve-poaching="handlePoaching"
     @release-single="onReleaseSingle"
+    @start-theme-week="onStartThemeWeek"
+    @skip-theme-week="handleSkipThemeWeek"
+    @confirm-mid-event="handleConfirmMidWeekEvent"
+    @confirm-settlement="handleConfirmSettlement"
   />
 </template>
 
@@ -47,6 +57,11 @@ const {
   profit,
   daysLeft,
   activeTrainees,
+  currentThemeWeek,
+  todayTask,
+  nextThemeWeekDay,
+  themeWeekConfig,
+  availableThemes,
   startNewGame,
   loadGame,
   setSchedule,
@@ -60,6 +75,11 @@ const {
   backToMenu,
   getRatingResults,
   calcTraineeScore,
+  handleStartThemeWeek,
+  handleSkipThemeWeek,
+  handleConfirmMidWeekEvent,
+  handleConfirmSettlement,
+  getTaskCompletionStatus,
 } = useGame()
 
 onMounted(() => {
@@ -96,5 +116,10 @@ function onReleaseSingle(groupId) {
   if (result && !result.success) {
     alert(result.message)
   }
+}
+
+function onStartThemeWeek(themeId, callback) {
+  const result = handleStartThemeWeek(themeId)
+  if (callback) callback(result)
 }
 </script>

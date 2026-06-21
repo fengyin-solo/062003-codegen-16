@@ -10,6 +10,16 @@ import {
   calcProfit,
   calcTraineeScore,
   getRelationship,
+  getCurrentThemeWeek,
+  getTodayTask,
+  checkTaskCompletion,
+  startThemeWeek,
+  skipThemeWeek,
+  confirmMidWeekEvent,
+  confirmSettlement,
+  getAvailableThemes,
+  getNextThemeWeekDay,
+  getThemeWeekConfig,
 } from '../utils/gameLogic'
 import { saveToSlot } from '../utils/storage'
 
@@ -25,6 +35,55 @@ export function useGame() {
   const activeTrainees = computed(() =>
     state.value ? state.value.trainees.filter((t) => t.status !== 'left') : []
   )
+
+  const currentThemeWeek = computed(() =>
+    state.value ? getCurrentThemeWeek(state.value) : null
+  )
+
+  const todayTask = computed(() =>
+    state.value ? getTodayTask(state.value) : null
+  )
+
+  const nextThemeWeekDay = computed(() =>
+    state.value ? getNextThemeWeekDay(state.value) : null
+  )
+
+  const themeWeekConfig = computed(() => getThemeWeekConfig())
+
+  const availableThemes = computed(() => getAvailableThemes())
+
+  function handleStartThemeWeek(themeId) {
+    if (!state.value) return { success: false, message: '游戏未开始' }
+    const result = startThemeWeek(state.value, themeId)
+    if (result.success) {
+      state.value = result.state
+      autoSave()
+    }
+    return result
+  }
+
+  function handleSkipThemeWeek() {
+    if (!state.value) return
+    state.value = skipThemeWeek(state.value)
+    autoSave()
+  }
+
+  function handleConfirmMidWeekEvent() {
+    if (!state.value) return
+    state.value = confirmMidWeekEvent(state.value)
+    autoSave()
+  }
+
+  function handleConfirmSettlement() {
+    if (!state.value) return
+    state.value = confirmSettlement(state.value)
+    autoSave()
+  }
+
+  function getTaskCompletionStatus() {
+    if (!state.value) return { completed: false, count: 0 }
+    return checkTaskCompletion(state.value, state.value.schedule)
+  }
 
   function startNewGame(slotIndex) {
     state.value = createInitialGameState()
@@ -119,6 +178,11 @@ export function useGame() {
     profit,
     daysLeft,
     activeTrainees,
+    currentThemeWeek,
+    todayTask,
+    nextThemeWeekDay,
+    themeWeekConfig,
+    availableThemes,
     startNewGame,
     loadGame,
     setSchedule,
@@ -134,5 +198,10 @@ export function useGame() {
     getRatingResults: () => (state.value ? getRatingResults(state.value) : []),
     calcTraineeScore,
     autoSave,
+    handleStartThemeWeek,
+    handleSkipThemeWeek,
+    handleConfirmMidWeekEvent,
+    handleConfirmSettlement,
+    getTaskCompletionStatus,
   }
 }
